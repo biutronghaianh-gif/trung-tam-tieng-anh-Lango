@@ -36,40 +36,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!empty($attendance_data)) {
         try {
-            $pdo->beginTransaction();
+            $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
 
-            $stmt_upsert = $pdo->prepare("
-                INSERT INTO attendance (student_id, class_id, attendance_date, status) 
-                VALUES (:student_id, :class_id, :attendance_date, :status)
-                ON DUPLICATE KEY UPDATE status = VALUES(status)
-            ");
-
-            // For SQLite fallback compatibility in case ON DUPLICATE KEY UPDATE syntax differs
-            $is_sqlite = ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite');
+            if ($driver === 'sqlite') {
+                $stmt = $pdo->prepare("
+                    INSERT INTO attendance (student_id, class_id, attendance_date, status) 
+                    VALUES (:student_id, :class_id, :attendance_date, :status)
+                    ON CONFLICT(student_id, class_id, attendance_date) DO UPDATE SET status = excluded.status
+                ");
+            } else {
+                $stmt = $pdo->prepare("
+                    INSERT INTO attendance (student_id, class_id, attendance_date, status) 
+                    VALUES (:student_id, :class_id, :attendance_date, :status)
+                    ON DUPLICATE KEY UPDATE status = VALUES(status)
+                ");
+            }
 
             foreach ($attendance_data as $student_id => $status) {
-                if ($is_sqlite) {
-                    // SQLite upsert
-                    $stmt_sqlite = $pdo->prepare("
-                        INSERT INTO attendance (student_id, class_id, attendance_date, status) 
-                        VALUES (:student_id, :class_id, :attendance_date, :status)
-                        ON CONFLICT(student_id, class_id, attendance_date) DO UPDATE SET status = excluded.status
-                    ");
-                    $stmt_sqlite->execute([
-                        'student_id' => (int)$student_id,
-                        'class_id' => $class_id,
-                        'attendance_date' => $attendance_date,
-                        'status' => $status
-                    ]);
-                } else {
-                    // MySQL upsert
-                    $stmt_upsert->execute([
-                        'student_id' => (int)$student_id,
-                        'class_id' => $class_id,
-                        'attendance_date' => $attendance_date,
-                        'status' => $status
-                    ]);
-                }
+                $stmt->execute([
+                    'student_id' => (int)$student_id,
+                    'class_id' => $class_id,
+                    'attendance_date' => $attendance_date,
+                    'status' => $status
+                ]);
             }
 
             $pdo->commit();
